@@ -29,7 +29,8 @@ public class AssessmentReminderHttpTests
                 Status = AppointmentStatus.Completed, ActualCheckIn = new(2030,2,1,10,0,0,DateTimeKind.Utc), ActualCheckOut = new(2030,2,1,11,0,0,DateTimeKind.Utc) };
             db.Appointments.Add(visit); await db.SaveChangesAsync(); visitId = visit.Id;
         }
-        for (var i=0;i<2;i++) Assert.Equal(HttpStatusCode.OK,(await reception.PostAsJsonAsync("/api/Bookings/patients/1/assessment-follow-up",new {})).StatusCode);
+        var reminders = await Task.WhenAll(Enumerable.Range(0,3).Select(_ => reception.PostAsJsonAsync("/api/Bookings/patients/1/assessment-follow-up",new {})));
+        Assert.All(reminders, response => Assert.Equal(HttpStatusCode.OK,response.StatusCode));
         Assert.Equal(HttpStatusCode.Conflict,(await reception.PostAsJsonAsync("/api/Bookings/checkout-review/complete",new {})).StatusCode);
         using var assigned = host.CreateClient(new() { BaseAddress = new("https://localhost") });
         await DoctorWorkspaceFixture.LoginAsync(assigned,"clinical.senior");
