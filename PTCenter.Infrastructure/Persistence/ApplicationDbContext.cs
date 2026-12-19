@@ -50,6 +50,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<DoctorAbsence> DoctorAbsences { get; set; }
 
     public DbSet<Notification> Notifications { get; set; }
+    public DbSet<ReceptionDayReview> ReceptionDayReviews { get; set; }
     public DbSet<OTPVerify> OTPVerifies { get; set; }
     
     
