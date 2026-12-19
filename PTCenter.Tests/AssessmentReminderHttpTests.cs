@@ -13,6 +13,40 @@ namespace PTCenter.Tests;
 public class AssessmentReminderHttpTests
 {
     [Fact]
+    public async Task Legacy_draft_reminder_resolves_through_the_shared_inbox_and_checks_current_senior_assignment()
+    {
+        using var host = new BookingTestHost();
+        await DoctorWorkspaceFixture.SeedAsync(host);
+        using var reception = host.CreateClient(new() { BaseAddress = new("https://localhost") });
+        await ReceptionAccessFixture.LoginAsync(reception);
+        int assessmentId;
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var senior = await db.Users.Where(u => u.UserName == "clinical.senior").Select(u => u.Id).SingleAsync();
+            var draft = new Assessment { PatientId = 1, SeniorId = senior, Diagnosis = "Legacy unsigned draft", ConditionType = "Physio", Priority = "Routine" };
+            db.Assessments.Add(draft); await db.SaveChangesAsync(); assessmentId = draft.Id;
+        }
+        Assert.Equal(HttpStatusCode.OK, (await reception.PostAsJsonAsync("/api/Bookings/patients/1/assessment-follow-up", new {})).StatusCode);
+        using var seniorClient = host.CreateClient(new() { BaseAddress = new("https://localhost") });
+        await DoctorWorkspaceFixture.LoginAsync(seniorClient, "clinical.senior");
+        var page = await seniorClient.GetFromJsonAsync<JsonElement>("/api/notifications?category=clinical");
+        var notificationId = Assert.Single(page.GetProperty("items").EnumerateArray()).GetProperty("id").GetInt64();
+        var target = await seniorClient.GetFromJsonAsync<JsonElement>($"/api/notifications/{notificationId}/target");
+        Assert.Equal("assessment", target.GetProperty("type").GetString());
+        Assert.Equal(assessmentId, target.GetProperty("assessmentId").GetInt32());
+        Assert.Equal(1, target.GetProperty("patientId").GetInt32());
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var other = await db.Users.Where(u => u.UserName == "clinical.otherSenior").Select(u => u.Id).SingleAsync();
+            (await db.Assessments.SingleAsync(a => a.Id == assessmentId)).SeniorId = other;
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await seniorClient.GetAsync($"/api/notifications/{notificationId}/target")).StatusCode);
+    }
+
+    [Fact]
     public async Task Reminder_is_durable_scoped_to_assigned_senior_and_opens_existing_visit()
     {
         using var host = new BookingTestHost();

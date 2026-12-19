@@ -27,7 +27,7 @@ public sealed partial class BookingDatabaseTests
         Assert.Single(await db.Appointments.ToListAsync()); Assert.Single(await db.Invoices.ToListAsync());
         Assert.Equal(100, Assert.Single(await db.Payments.ToListAsync()).Amount); Assert.Single(await db.BookingBatches.ToListAsync());
         Assert.Equal(receipt.IdempotencyKey, (await service.CreateAsync(original)).IdempotencyKey);
-        var reminder = Assert.Single(await db.Notifications.ToListAsync()); Assert.Equal("senior", reminder.UserId);
+        var reminder = Assert.Single(await db.InboxNotifications.Where(n => n.Kind == InboxKind.AssessmentClosureRequired).ToListAsync()); Assert.Equal("senior", reminder.RecipientId);
         Assert.True(Assert.Single((await service.ContextAsync(patientId)).OpenAssessments).NotificationSent);
     }
 
@@ -42,7 +42,7 @@ public sealed partial class BookingDatabaseTests
             await Assert.ThrowsAsync<BookingRuleException>(() => service.CreateAsync(another));
             await service.FollowUpAssessmentAsync(patientId);
         }
-        Assert.Single(await db.Notifications.ToListAsync());
+        Assert.Single(await db.InboxNotifications.Where(n => n.Kind == InboxKind.AssessmentClosureRequired).ToListAsync());
         Assert.Single(await db.Appointments.ToListAsync()); Assert.Single(await db.Invoices.ToListAsync());
         Assert.Null((await db.Appointments.SingleAsync(a => a.Id == original.Appointments[0].Id)).ActualCheckOut);
     }
@@ -54,7 +54,7 @@ public sealed partial class BookingDatabaseTests
         var another = Assessment(); another.StartsAt = [start.AddDays(1)];
         Assert.Contains("AssessmentAlreadyBooked", (await service.PreviewAsync(another)).Errors);
         Assert.False(Assert.Single((await service.ContextAsync(patientId)).OpenAssessments).RequiresSeniorResponse);
-        Assert.Empty(await db.Notifications.ToListAsync());
+        Assert.Empty(await db.InboxNotifications.Where(n => n.Kind == InboxKind.AssessmentClosureRequired).ToListAsync());
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed partial class BookingDatabaseTests
         await db.SaveChangesAsync();
         Assert.Contains("AssessmentAlreadyBooked", (await service.PreviewAsync(Assessment())).Errors);
         Assert.Null(Assert.Single((await service.ContextAsync(patientId)).OpenAssessments).AppointmentId);
-        Assert.Single(await db.Notifications.ToListAsync());
+        Assert.Single(await db.InboxNotifications.Where(n => n.Kind == InboxKind.AssessmentClosureRequired).ToListAsync());
     }
 
     [Theory]
@@ -90,7 +90,7 @@ public sealed partial class BookingDatabaseTests
         await db.SaveChangesAsync();
         Assert.Empty((await service.ContextAsync(patientId)).OpenAssessments);
         Assert.DoesNotContain("AssessmentAlreadyBooked", (await service.PreviewAsync(Assessment())).Errors);
-        Assert.Empty(await db.Notifications.ToListAsync());
+        Assert.Empty(await db.InboxNotifications.Where(n => n.Kind == InboxKind.AssessmentClosureRequired).ToListAsync());
     }
 
     [Fact]

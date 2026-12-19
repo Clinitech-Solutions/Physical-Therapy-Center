@@ -25,14 +25,14 @@ public partial class BookingService
             .Select(a => new { a.Id, a.AssessmentDate, a.SeniorId, SeniorName = a.Senior.FullName }).ToListAsync();
         var keys = visits.Select(a => AssessmentReminderPrefix + "appointment:" + a.Id)
             .Concat(drafts.Select(a => AssessmentReminderPrefix + "assessment:" + a.Id)).ToList();
-        var sent = await db.Notifications.AsNoTracking().Where(n => keys.Contains(n.Title))
-            .Select(n => new { n.Title, n.UserId }).ToListAsync();
+        var sent = await db.InboxNotifications.AsNoTracking().Where(n => n.Kind == InboxKind.AssessmentClosureRequired && n.Audience == "Senior" && keys.Contains(n.SourceKey))
+            .Select(n => new { n.SourceKey, n.RecipientId }).ToListAsync();
         var result = visits.Select(a => new OpenAssessment(a.Id, a.AssessmentId, a.StartTime, a.SeniorId, a.SeniorName,
             a.Status.ToString(), a.ActualCheckIn != null && a.ActualCheckOut == null,
             a.EndTime <= CurrentUtc || a.ActualCheckIn != null || a.Status == AppointmentStatus.Completed,
-            sent.Any(n => n.Title == AssessmentReminderPrefix + "appointment:" + a.Id && n.UserId == a.SeniorId))).ToList();
+            sent.Any(n => n.SourceKey == AssessmentReminderPrefix + "appointment:" + a.Id && n.RecipientId == a.SeniorId))).ToList();
         result.AddRange(drafts.Select(a => new OpenAssessment(null, a.Id, a.AssessmentDate, a.SeniorId, a.SeniorName,
-            "Unsigned", false, true, sent.Any(n => n.Title == AssessmentReminderPrefix + "assessment:" + a.Id && n.UserId == a.SeniorId))));
+            "Unsigned", false, true, sent.Any(n => n.SourceKey == AssessmentReminderPrefix + "assessment:" + a.Id && n.RecipientId == a.SeniorId))));
         return result.OrderBy(a => a.StartTime).ToList();
     }
 
@@ -41,9 +41,8 @@ public partial class BookingService
         foreach (var open in await OpenAssessmentsAsync(patientId))
         {
             if (!open.RequiresSeniorResponse || open.NotificationSent || string.IsNullOrEmpty(open.SeniorId)) continue;
-            var title = AssessmentReminderPrefix + (open.AppointmentId is int visit ? "appointment:" + visit : "assessment:" + open.AssessmentId);
-            db.Notifications.Add(new Notification { UserId = open.SeniorId, Title = title,
-                Message = "An open assessment is blocking this patient's next booking. Please review and sign the existing assessment.", CreatedAt = CurrentUtc });
+            var source = AssessmentReminderPrefix + (open.AppointmentId is int visit ? "appointment:" + visit : "assessment:" + open.AssessmentId);
+            await new InboxWriter(db).AssessmentClosureAsync(open.AppointmentId ?? open.AssessmentId!.Value, source, open.SeniorId);
         }
     }
 

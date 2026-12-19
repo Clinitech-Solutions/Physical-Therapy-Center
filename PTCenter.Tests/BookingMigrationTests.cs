@@ -13,6 +13,10 @@ public class BookingMigrationTests
         using var db = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseSqlServer("Server=(localdb)\\MSSQLLocalDB;Database=CheckoutReviewDesignOnly;Trusted_Connection=True").Options);
         Assert.False(db.Database.HasPendingModelChanges());
+        var migrations = db.GetService<IMigrationsAssembly>();
+        var latest = migrations.CreateMigration(migrations.Migrations["20261219112707_ReceptionDailyCheckoutReview"], db.Database.ProviderName!);
+        Assert.NotNull(latest.TargetModel.FindEntityType("PTCenter.Domain.Entities.InboxNotification"));
+        Assert.NotNull(latest.TargetModel.FindEntityType("PTCenter.Domain.Entities.ReceptionDayReview"));
         var sql = db.GetService<IMigrator>().GenerateScript("20261121153041_CeoWorkspace", "20261219112707_ReceptionDailyCheckoutReview", MigrationsSqlGenerationOptions.Idempotent);
         Assert.Contains("CREATE TABLE [ReceptionDayReviews]", sql);
         Assert.Contains("CREATE UNIQUE INDEX [IX_ReceptionDayReviews_ClinicDate]", sql);
@@ -27,14 +31,21 @@ public class BookingMigrationTests
         var retained=new[]{"20261031164400_DoctorClinicalWorkspace","20261104195622_ClinicianAbsenceRecovery",
             "20261106140342_ReleaseReadinessPatientRegistration","20261106160811_InsuranceChequeReceipts"};
         Assert.Equal(retained,chain.Where(retained.Contains).ToArray());
+        Assert.Equal("20261121153041_CeoWorkspace",chain[^3]);
+        Assert.Equal("20261128160140_EmployeeNotificationInbox",chain[^2]);
         Assert.Equal("20261219112707_ReceptionDailyCheckoutReview",chain[^1]);
+        var inbox = db.GetService<IMigrator>().GenerateScript(chain[^3], chain[^2]);
+        Assert.Contains("CREATE TABLE [InboxNotifications]", inbox);
+        Assert.Contains("CREATE UNIQUE INDEX [IX_InboxNotifications_SourceKey_RecipientId]", inbox);
+        foreach (var forbidden in new[] { "ALTER TABLE", "DROP ", "UPDATE ", "DELETE ", "TRUNCATE " })
+            Assert.DoesNotContain(forbidden, inbox);
         var draft=db.GetService<IMigrator>().GenerateScript(retained[^1],"20261107105511_AssessmentDraftPersistence");
         Assert.Contains("ALTER TABLE [Assessments] ADD [DraftJson] nvarchar(max) NULL",draft);
         Assert.DoesNotContain("UPDATE [",draft); Assert.DoesNotContain("DROP ",draft);
         var upload=db.GetService<IMigrator>().GenerateScript("20261107105511_AssessmentDraftPersistence","20261107120334_DocumentUploadRetrySafety");
         Assert.Contains("[UploadOperationKey] nvarchar(100) NULL",upload);Assert.Contains("CREATE UNIQUE INDEX",upload);
         Assert.DoesNotContain("UPDATE [",upload);Assert.DoesNotContain("DROP ",upload);Assert.DoesNotContain("DELETE ",upload);
-        var ceo=db.GetService<IMigrator>().GenerateScript("20261107120334_DocumentUploadRetrySafety",chain[^1]);
+        var ceo=db.GetService<IMigrator>().GenerateScript("20261107120334_DocumentUploadRetrySafety",chain[^3]);
         Assert.Contains("CREATE TABLE [ClinicSettings]",ceo);Assert.Contains("[IsActive] bit NOT NULL DEFAULT",ceo);
         Assert.Contains("IX_Payments_Status_PaymentDate",ceo);
         foreach(var forbidden in new[]{"DROP TABLE","DROP COLUMN","ALTER COLUMN","DELETE FROM","TRUNCATE","UPDATE [Invoices]","UPDATE [Payments]","UPDATE [Appointments]"})Assert.DoesNotContain(forbidden,ceo);
